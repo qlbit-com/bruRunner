@@ -1,0 +1,44 @@
+meta {
+  name: Create User
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{protocol}}://{{host}}:{{port}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{user}}
+}
+
+params:query {
+  type: query
+  id: 78900
+}
+
+body {
+  {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com",
+    "role": "admin"
+  }
+}
+
+script:pre-request {
+  // Set a dynamic variable before sending the request
+  bru.setVar("requestTime", new Date().toISOString());
+}
+
+tests {
+  test("status code should be 201", function() {
+    expect(res.status).to.equal(201);
+  });
+
+  test("response should contain user id", function() {
+    expect(res.body).to.have.property("id");
+  });
+}
