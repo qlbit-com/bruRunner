@@ -7,8 +7,12 @@ import java.util.*;
 
 public class BrunoParser
 {
-  private int idx;
-  private Map<String,Object> context;
+  private final Map<String,Object> context;
+
+  public BrunoParser()
+  {
+    this( new HashMap<>() );
+  }
 
   public BrunoParser( final Map<String,Object> context )
   {
@@ -17,7 +21,7 @@ public class BrunoParser
 
   private String patchSource( String src )
   {
-    StringBuilder patched = new StringBuilder();
+    final StringBuilder patched = new StringBuilder();
     int start, end=0;
     for(;;)
     {
@@ -26,8 +30,8 @@ public class BrunoParser
       patched.append( src, end, start );
       if( ( end = src.indexOf( "}}", start ) ) < 0 )
         break;
-      String name = src.substring( start + 2, end ).trim();
-      Object value = context.get( name );
+      final String name = src.substring( start + 2, end ).trim();
+      final Object value = this.context.get( name );
       if( null == value )
         throw new RuntimeException( "missing context parameter: " + name );
       patched.append( value );
@@ -37,7 +41,7 @@ public class BrunoParser
     return ( patched.toString() );
   }
 
-  public BrunoObject parse( File file ) throws IOException
+  public BrunoObject parse( final File file ) throws IOException
   {
     try( final FileInputStream fis = new FileInputStream( file ) )
     {
@@ -45,171 +49,184 @@ public class BrunoParser
     }
   }
 
-  public BrunoObject parse( String src )
+  public BrunoObject parse( final String bruText ) throws IOException
   {
-    src = this.patchSource( src );
+    final String patched = this.patchSource( bruText.trim() );
+    return ( new Session( patched ).parse() );
+  }
 
-    this.idx = 0;
-    final BrunoObject map = new BrunoObject();
-    while( true )
+  private static final class Session
+  {
+    private int idx;
+    private final String src;
+
+    private Session( final String src )
     {
-      this.skipWhitespace( src );
-      if( this.idx >= src.length() )
-        break;
-      String key = parseName( src );
-      this.skipWhitespace( src );
-      if( key.endsWith( ":json" ) )
-      { //parse json here
-        map.put( key, this.parseText( src ) );
-        continue;
-      }
-      if( "body".equalsIgnoreCase( key ) )
-      { //read body text here
-        map.put( key, this.parseText( src ) );
-        continue;
-      }
-      if( "tests".equalsIgnoreCase( key ) || key.startsWith( "script:" ))
-      { //read javascript code here
-        map.put( key, this.parseText( src ) );
-        continue;
-      }
-      map.put( key, parseValue( src ) );
+      this.src = src;
     }
-    return ( map );
-  }
 
-  private Object parseValue( final String src )
-  {
-    this.skipWhitespace( src );
-    char c = src.charAt( this.idx );
-
-    if( '{' == c ) return ( this.parseObject( src ) );
-    if( '[' == c ) return ( this.parseArray( src ) );
-    if( c >= '0' && c<='9' || '-' == c ) return ( this.parseNumber( src ) );
-    if( src.startsWith( "true", this.idx ) )  { this.idx += 4; return ( true ); }
-    if( src.startsWith( "false", this.idx ) ) { this.idx += 5; return ( false ); }
-    if( src.startsWith( "null", this.idx ) )  { this.idx += 4; return ( null ); }
-    return ( this.parseString( src ) );
-  }
-
-  private String parseName( final String src )
-  {
-    int start = this.idx;
-    char c = src.charAt( this.idx );
-    while( c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
-           c >= '0' && c <= '9' || '~' == c || ':' == c || '-' == c )
-      c = src.charAt( ++this.idx );
-    if( start == this.idx )
-      throw new RuntimeException( "name expected" );
-    if( src.charAt( this.idx - 1 ) == ':' )
-      this.idx--;
-    return ( src.substring( start, this.idx ) );
-  }
-
-  private String parseText( final String src )
-  { //DP: todo: fix: arbitrary text will fail to process, like " ({--1 " because no matching }
-    int start = this.idx;
-    char c = src.charAt( this.idx );
-    if( '{' != c )
-      throw new RuntimeException( "bracket expected" );
-    int num = 1;
-    char quote = '\0';
-    while( num > 0 )
+    public BrunoObject parse()
     {
-      c = src.charAt( ++this.idx );
-      if( '\''== c || '\"'== c )
+      this.idx = 0;
+      final BrunoObject result = new BrunoObject();
+      while( true )
       {
-        if( c == quote )
-          quote = '\0';
-        else
+        this.skipWhitespace();
+        if( this.idx >= this.src.length() )
+          break;
+        final String key = this.parseName();
+        this.skipWhitespace();
+        if( key.endsWith( ":json" ) )
+        { //parse json here
+          result.put( key, this.parseText() );
+          continue;
+        }
+        if( "body".equalsIgnoreCase( key ) )
+        { //read body text here
+          result.put( key, this.parseText() );
+          continue;
+        }
+        if( "tests".equalsIgnoreCase( key ) || key.startsWith( "script:" ))
+        { //read javascript code here
+          result.put( key, this.parseText() );
+          continue;
+        }
+        result.put( key, parseValue() );
+      }
+      return ( result );
+    }
+
+    private Object parseValue()
+    {
+      this.skipWhitespace();
+      final char c = this.src.charAt( this.idx );
+
+      if( '{' == c ) return ( this.parseObject() );
+      if( '[' == c ) return ( this.parseArray() );
+      if( c >= '0' && c <= '9' || '-' == c ) return ( this.parseNumber() );
+      if( this.src.startsWith( "true", this.idx ) )  { this.idx += 4; return ( true ); }
+      if( this.src.startsWith( "false", this.idx ) ) { this.idx += 5; return ( false ); }
+      if( this.src.startsWith( "null", this.idx ) )  { this.idx += 4; return ( null ); }
+      return ( this.parseString() );
+    }
+
+    private String parseName()
+    {
+      int start = this.idx;
+      char c = this.src.charAt( this.idx );
+      while( c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
+        c >= '0' && c <= '9' || '~' == c || ':' == c || '-' == c )
+        c = this.src.charAt( ++this.idx );
+      if( start == this.idx )
+        throw new RuntimeException( "name expected" );
+      if( this.src.charAt( this.idx - 1 ) == ':' )
+        this.idx--;
+      return ( this.src.substring( start, this.idx ) );
+    }
+
+    private String parseText()
+    { //DP: todo: fix: arbitrary text will fail to process, like " ({--1 " because no matching }
+      int start = this.idx;
+      char c = this.src.charAt( this.idx );
+      if( '{' != c )
+        throw new RuntimeException( "bracket expected" );
+      int num = 1;
+      char quote = '\0';
+      while( num > 0 )
+      {
+        c = this.src.charAt( ++this.idx );
+        if( '\''== c || '\"'== c )
+        {
+          if( c == quote )
+            quote = '\0';
+          else
           if( '\0' == quote )
             quote = c;
-        continue;
+          continue;
+        }
+        if( '\0' != quote )
+          continue;
+        if( '{' == c )
+          num++;
+        else if( '}' == c )
+          num--;
       }
-      if( '\0' != quote )
-        continue;
-      if( '{' == c )
-        num++;
-      else if( '}' == c )
-        num--;
-    }
-    return ( src.substring( ++start, this.idx++ ) );
-  }
-
-  private String parseString( final String src )
-  {
-    int start = this.idx;
-    char c = src.charAt( this.idx );
-    while( c!='\n' && c!='\r' )
-      c = src.charAt( ++this.idx );
-    return ( src.substring( start, this.idx ) );
-  }
-
-  private Number parseNumber( final String src )
-  {
-    int start = this.idx;
-    while( this.idx < src.length() && "-0123456789.eE+".indexOf( src.charAt( this.idx ) ) >= 0 )
-      this.idx++;
-    String numStr = src.substring( start, this.idx );
-    if( numStr.contains( "." ) || numStr.contains( "e" ) || numStr.contains( "E" ) )
-      return ( Double.parseDouble( numStr ) );
-    return ( Integer.parseInt( numStr ) );
-  }
-
-  private BrunoArray parseArray( final String src )
-  {
-    this.idx++; // Skip '['
-    final BrunoArray result = new BrunoArray();
-    this.skipWhitespace( src );
-    if( src.charAt( this.idx ) == ']' )
-    {
-      this.idx++;
-      return ( result );
+      return ( this.src.substring( ++start, this.idx++ ) );
     }
 
-    while( true )
+    private String parseString()
     {
-      result.add( parseValue( src ) );
-      this.skipWhitespace( src );
-      char c = src.charAt( this.idx++ );
-      if( c == ']' )
+      int start = this.idx;
+      for( char ch; this.idx < this.src.length() && '\n' != ( ch = this.src.charAt( this.idx ) ) && '\r' != ch; this.idx++ );
+      return ( this.src.substring( start, this.idx ) );
+    }
+
+    private Number parseNumber()
+    {
+      int start = this.idx;
+      while( this.idx < this.src.length() && "-0123456789.eE+".indexOf( this.src.charAt( this.idx ) ) >= 0 )
+        this.idx++;
+      String numStr = this.src.substring( start, this.idx );
+      if( numStr.contains( "." ) || numStr.contains( "e" ) || numStr.contains( "E" ) )
+        return ( Double.parseDouble( numStr ) );
+      return ( Integer.parseInt( numStr ) );
+    }
+
+    private BrunoArray parseArray()
+    {
+      this.idx++; // Skip '['
+      final BrunoArray result = new BrunoArray();
+      this.skipWhitespace();
+      if( this.src.charAt( this.idx ) == ']' )
+      {
+        this.idx++;
         return ( result );
-    }
-  }
+      }
 
-  private BrunoObject parseObject( final String src )
-  {
-    this.idx++; // Skip '{'
-    final BrunoObject result = new BrunoObject();
-    this.skipWhitespace( src );
-    if( src.charAt( this.idx ) == '}' )
+      while( true )
+      {
+        result.add( parseValue() );
+        this.skipWhitespace();
+        char c = this.src.charAt( this.idx++ );
+        if( c == ']' )
+          return ( result );
+      }
+    }
+
+    private BrunoObject parseObject()
     {
+      this.idx++; // Skip '{'
+      final BrunoObject result = new BrunoObject();
+      this.skipWhitespace();
+      if( this.src.charAt( this.idx ) == '}' )
+      {
+        this.idx++;
+        return ( result );
+      }
+
+      while( true )
+      {
+        this.skipWhitespace();
+        String key = this.parseName();
+        this.skipWhitespace();
+
+        if( this.src.charAt( this.idx++ ) != ':' )
+          throw new IllegalArgumentException( "Expected ':'" );
+        result.put( key, this.parseValue() );
+        this.skipWhitespace();
+
+        char c = this.src.charAt( this.idx );
+        if( c == '}' )
+          break;
+      }
       this.idx++;
       return ( result );
     }
 
-    while( true )
+    private void skipWhitespace()
     {
-      this.skipWhitespace( src );
-      String key = this.parseName( src );
-      this.skipWhitespace( src );
-
-      if( src.charAt( this.idx++ ) != ':' )
-        throw new IllegalArgumentException( "Expected ':'" );
-      result.put( key, parseValue( src ) );
-      this.skipWhitespace( src );
-
-      char c = src.charAt( this.idx );
-      if( c == '}' )
-        break;
+      while( this.idx < this.src.length() && " \t\n\r".indexOf( this.src.charAt( this.idx ) ) >= 0 )
+        this.idx++;
     }
-    this.idx++;
-    return ( result );
-  }
-
-  private void skipWhitespace( final String src )
-  {
-    while( this.idx < src.length() && " \t\n\r".indexOf(src.charAt( this.idx ) ) >= 0 )
-      this.idx++;
   }
 }

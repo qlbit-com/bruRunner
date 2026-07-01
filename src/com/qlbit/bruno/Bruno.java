@@ -13,7 +13,6 @@ import java.util.function.Function;
 
 public interface Bruno
 {
-  public static final Object DEFAULT = new Object();
   public default <T> T getValue( String path )
   {
     return this.getValue( path, null );
@@ -36,7 +35,7 @@ public interface Bruno
         continue ;
       if( bruno instanceof List )
       {
-        List list = (List)bruno;
+        final List list = (List)bruno;
         int index;
         try { index = Integer.parseInt( token ); }
         catch( Throwable th ) { throw new RuntimeException( "int expected: " + token ); }
@@ -47,8 +46,9 @@ public interface Bruno
       }
       if( bruno instanceof Map )
       {
-        String[] opts = token.split( "[\\s,{}]+" ); //DP: splits "aaa { bbb , ccc, ddd }" to ["aaa", "bbb", "ccc", "ddd"]
-        Map map = (Map)bruno;
+        final String[] opts = token.split( "[\\s,{}]+" ); //DP: splits "aaa { bbb , ccc, ddd }" to ["aaa", "bbb", "ccc", "ddd"]
+        final Map map = (Map)bruno;
+        final Object DEFAULT = void.class;
         if( DEFAULT != ( bruno = map.getOrDefault( opts[ 0 ], DEFAULT ) ) )
           continue;
         for( int index = 1; index < opts.length; index++ )
@@ -80,16 +80,16 @@ public interface Bruno
     }
     else if( ( method = this.getValue( "/put", null ) ) instanceof Map )
     {
-      Object payload = this.getValue( "/body" );
-      HttpRequest.BodyPublisher publisher = null != payload ?
+      final Object payload = this.getValue( "/body{:json}" );
+      final HttpRequest.BodyPublisher publisher = null != payload ?
         HttpRequest.BodyPublishers.ofString( payload.toString() ):
         HttpRequest.BodyPublishers.noBody();
       requestBuilder = requestBuilder.PUT( publisher );
     }
     else if( ( method = this.getValue( "/post", null ) ) instanceof Map )
     {
-      Object payload = this.getValue( "/body" );
-      HttpRequest.BodyPublisher publisher = null != payload ?
+      final Object payload = this.getValue( "/body{:json}" );
+      final HttpRequest.BodyPublisher publisher = null != payload ?
         HttpRequest.BodyPublishers.ofString( payload.toString() ):
         HttpRequest.BodyPublishers.noBody();
       requestBuilder = requestBuilder.POST( publisher );
@@ -101,19 +101,19 @@ public interface Bruno
     if( !( method instanceof BrunoObject ) )
       throw new RuntimeException( "unknown method" );
 
-    Object url = ((BrunoObject)method).getValue( "/url" );
+    final Object url = ((BrunoObject)method).getValue( "/url" );
     if( url instanceof String )
     {
       String str = (String)url;
-      Object queryParams = this.getValue( "/params{:query}" );
+      final Object queryParams = this.getValue( "/params{:query}" );
       if( queryParams instanceof Map )
       {
-        int qMark = str.indexOf( '?' );
+        final int qMark = str.indexOf( '?' );
         if( qMark > 0 )
           str = str.substring( 0, qMark );
         char separator = '?';
-        boolean urlEncode = this.getValue( "/settings/encodeUrl", true );
-        Function<String,String> encoder = urlEncode ? URLEncoder::encode : String::toString;
+        final boolean urlEncode = this.getValue( "/settings/encodeUrl", true );
+        final Function<String,String> encoder = urlEncode ? URLEncoder::encode : String::toString;
         for( final Map.Entry<String,Object> entry : ((Map<String,Object>)queryParams).entrySet() )
         {
           if( entry.getKey().startsWith( "~" ) )
@@ -130,13 +130,13 @@ public interface Bruno
       throw new RuntimeException( "undefined url" );
 
     HttpClient.Builder clientBuilder = HttpClient.newBuilder();
-    Object value = this.getValue( "/settings/timeout" );
-    if( value instanceof Integer )
-      clientBuilder.connectTimeout( Duration.ofSeconds( (int)value ) );
+    final Object value = this.getValue( "/settings/timeout" );
+    if( value instanceof Integer && (int)value > 0 )
+      clientBuilder = clientBuilder.connectTimeout( Duration.ofSeconds( (int)value ) );
 
     try( final HttpClient client = clientBuilder.build() )
     {
-      HttpRequest request = requestBuilder.build();
+      final HttpRequest request = requestBuilder.build();
       return ( client.send( request, bodyHandler ) );
     }
   }
